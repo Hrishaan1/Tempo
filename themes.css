@@ -146,3 +146,5 @@ body{background:var(--page)}
 .cat-swatch.cat-custom.has-color{color:transparent}
 .cat-swatch.cat-custom input{position:absolute;inset:-4px;opacity:0;cursor:pointer;border:0;padding:0}
 @media (max-width:430px){.theme-grid{grid-template-columns:1fr}}
+
+@media(max-width:849px){input:not([type]),input[type="text"],input[type="email"],input[type="search"],input[type="url"],input[type="password"],input[type="tel"],textarea{font-size:16px}}
