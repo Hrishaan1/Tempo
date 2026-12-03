@@ -62,7 +62,8 @@ module.exports = async function handler(req, res) {
     ));
     return sendJson(res, 200, { ok: true });
   } catch (err) {
-    console.error('sendTestPush send error:', (err && err.code) || (err && err.message) || err);
-    return sendJson(res, 502, { error: 'Could not send the test notification.' });
+    const code = (err && err.code) || 'send-failed';
+    console.error('sendTestPush send error:', code, (err && err.message) || err);
+    return sendJson(res, 502, { error: 'Could not send the test notification.', code });
   }
 };

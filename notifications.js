@@ -473,7 +473,11 @@ window.TempoNotifications = (function () {
       });
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw new Error((data && data.error) || ('Request failed (' + res.status + ').'));
+        if (!res.ok) {
+          var error = new Error((data && data.error) || ('Request failed (' + res.status + ').'));
+          if (data && data.code) error.code = data.code;
+          throw error;
+        }
         return data;
       });
     }).then(function () {

@@ -325,6 +325,17 @@ test('sendTestPush explains when reminders are off', async () => {
   assert.equal(res.statusCode, 409);
 });
 
+test('sendTestPush surfaces the FCM error code', async () => {
+  const secret = '9'.repeat(64);
+  const id = require('node:crypto').createHash('sha256').update(secret).digest('hex');
+  db.docs.set('pushSubscriptions/' + id, { enabled: true, fcmToken: 'bad-token' });
+
+  const res = makeRes();
+  await sendTestPush(makeReq({ method: 'POST', body: { secret } }), res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(JSON.parse(res.body).code, 'messaging/registration-token-not-registered');
+});
+
 test('sendReminders is idempotent and deletes dead tokens', async () => {
   const now = new Date();
   const key = now.toISOString().slice(0, 10);
