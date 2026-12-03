@@ -211,26 +211,32 @@ function messageFor(due) {
   };
 }
 
-function testMessage(title, body) {
+/* Safari/iOS displays notification payloads reliably; data-only messages can be
+   delivered late or count as silent pushes (which iOS may terminate). Keep the
+   data copy for tags/click targets but let the top-level notification drive the
+   display. Do not add webpush.notification: relative icon URLs there can make
+   FCM reject the whole send as invalid-argument. */
+function pushMessage(msg) {
   return {
-    notification: { title, body },
-    data: { title, body, tag: 'tempo-test', id: 'test', url: './' },
-    webpush: {
-      notification: {
-        title,
-        body,
-        icon: './favicon.svg',
-        badge: './favicon.svg',
-        tag: 'tempo-test'
-      }
+    notification: { title: msg.title, body: msg.body },
+    data: {
+      title: msg.title,
+      body: msg.body,
+      tag: msg.tag,
+      id: msg.id,
+      url: msg.url
     }
   };
+}
+
+function testMessage(title, body) {
+  return pushMessage({ title, body, tag: 'tempo-test', id: 'test', url: './' });
 }
 
 async function sendDue(db, messaging, now = Date.now(), options = {}) {
   const limit = Number(options.limit) > 0 ? Number(options.limit) : 5000;
   const snap = await db.collection('pushSubscriptions').limit(limit).get();
-  const summary = { subscriptions: snap.size, due: 0, sent: 0, invalid: 0 };
+  const summary = { subscriptions: snap.size, due: 0, sent: 0, invalid: 0, failed: 0 };
 
   for (const doc of snap.docs) {
     const sub = doc.data();
@@ -250,33 +256,24 @@ async function sendDue(db, messaging, now = Date.now(), options = {}) {
 
     const msg = messageFor(claimed);
     try {
-      await messaging.send({
-        token: sub.fcmToken,
-        /* Send a notification payload as well as data. Safari/iOS only reliably
-           displays web push messages that carry a notification, while the data
-           copy lets our handlers add tags and a click target where supported. */
-        notification: { title: msg.title, body: msg.body },
-        data: { title: msg.title, body: msg.body, tag: msg.tag, id: msg.id, url: msg.url },
-        webpush: {
-          notification: {
-            title: msg.title,
-            body: msg.body,
-            icon: './favicon.svg',
-            badge: './favicon.svg',
-            tag: msg.tag
-          }
-        }
-      });
+      await messaging.send(Object.assign({ token: sub.fcmToken }, pushMessage(msg)));
       summary.sent += 1;
     } catch (err) {
       const code = err && err.code;
       if (code === 'messaging/registration-token-not-registered' ||
           code === 'messaging/invalid-registration-token' ||
-          code === 'messaging/invalid-argument') {
+          code === 'messaging/installation-id-not-registered') {
         summary.invalid += 1;
         await doc.ref.delete().catch(() => {});
       } else {
+        summary.failed += 1;
         console.warn('Tempo reminder send failed:', code || (err && err.message) || err);
+        /* Keep the subscription and leave a breadcrumb so a payload/credentials
+           problem is visible instead of silently deleting a valid device. */
+        await doc.ref.update({
+          lastError: (code || 'send-failed') + ': ' + String((err && err.message) || err),
+          lastErrorAt: now
+        }).catch(() => {});
       }
     }
   }

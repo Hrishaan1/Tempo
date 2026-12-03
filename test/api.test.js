@@ -71,6 +71,11 @@ require.cache[adminPath] = {
           err.code = 'messaging/registration-token-not-registered';
           throw err;
         }
+        if (msg.token === 'bad-payload-token') {
+          const err = new Error('invalid message payload');
+          err.code = 'messaging/invalid-argument';
+          throw err;
+        }
         sentMessages.push(msg);
         return 'message-1';
       },
@@ -311,6 +316,7 @@ test('sendTestPush sends a notification payload and data copy', async () => {
   assert.equal(sentMessages.length, 1);
   assert.ok(sentMessages[0].notification.title);
   assert.equal(sentMessages[0].data.tag, 'tempo-test');
+  assert.equal(sentMessages[0].webpush, undefined, 'no relative-icon webpush payload');
 });
 
 test('sendTestPush explains when reminders are off', async () => {
@@ -357,4 +363,31 @@ test('sendReminders is idempotent and deletes dead tokens', async () => {
   assert.equal(second.statusCode, 200);
   assert.equal(JSON.parse(second.body).sent, 0);
   assert.equal(sentMessages.length, 1, 'no duplicate send');
+});
+
+test('sendReminders keeps a subscription when FCM rejects the payload', async () => {
+  const now = new Date();
+  const key = now.toISOString().slice(0, 10);
+  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const secret = 'a'.repeat(64);
+  const id = require('node:crypto').createHash('sha256').update(secret).digest('hex');
+
+  db.docs.set('pushSubscriptions/' + id, {
+    enabled: true,
+    fcmToken: 'bad-payload-token',
+    timeZone: 'UTC',
+    lead: 0,
+    events: [{ id: 'e7', title: 'Payload', date: key, start: minutes, end: Math.min(1439, minutes + 30), repeat: 'once' }],
+  });
+  sentMessages.length = 0;
+
+  const res = makeRes();
+  await sendReminders(makeReq({ method: 'GET' }), res);
+  assert.equal(res.statusCode, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.failed, 1);
+  assert.equal(body.invalid, 0);
+  const stored = db.docs.get('pushSubscriptions/' + id);
+  assert.ok(stored, 'valid device is not deleted for a payload error');
+  assert.match(stored.lastError, /messaging\/invalid-argument/);
 });

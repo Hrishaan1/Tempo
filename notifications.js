@@ -18,6 +18,7 @@ window.TempoNotifications = (function () {
   var KEY = 'tempo.notify.v1';
   var NOTED_KEY = 'tempo.notified.v1';
   var PUSH_KEY = 'tempo.pushsub.v1';
+  var BUILD = 'push-3';
   var HORIZON = 14;        /* days of reminders sent to the service worker */
   var MAX_TRIGGERS = 40;   /* Chromium stops showing scheduled notifications past ~100 */
   var CHECK_MS = 20000;    /* local reminder poll while Tempo is open */
@@ -82,19 +83,29 @@ window.TempoNotifications = (function () {
 
   function friendlyError(err) {
     var msg = String((err && err.message) || err || '');
+    var code = String((err && err.code) || '');
+    var withCode = function (text) {
+      return code && text.indexOf(code) === -1 ? text + ' [' + code + ']' : text;
+    };
     if (msg === 'unsupported') {
       return isStandalone()
         ? 'This device couldn’t start push notifications. Try closing and reopening Tempo from your Home Screen or Dock.'
         : installHint();
     }
-    if (msg === 'permission' || /permission-blocked|permission denied/i.test(msg)) {
+    if (msg === 'permission' || /permission-blocked|permission denied/i.test(msg) || /permission-blocked/i.test(code)) {
       return 'Notifications are blocked. Allow them in your device settings for Tempo.';
     }
     if (msg === 'vapid') return 'Push isn’t configured for this build.';
     if (msg === 'secret') return 'This browser can’t create a secure reminder token.';
-    if (/unsupported-browser|not supported|unsupported/i.test(msg)) return installHint();
+    if (/failed-serviceworker-registration/i.test(code)) {
+      return withCode('The reminder service worker did not start. Close and reopen Tempo, then try again.');
+    }
+    if (/token-subscribe-failed|token-subscribe-no-token|token-subscribe-no-push-set/i.test(code)) {
+      return withCode('Push registration was rejected. Close and reopen Tempo, then try again.');
+    }
+    if (/unsupported-browser|not supported|unsupported/i.test(msg) || /unsupported-browser/i.test(code)) return installHint();
     if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'Couldn’t reach the server. Check your connection and try again.';
-    return msg || 'Something went wrong.';
+    return withCode(msg || 'Something went wrong.');
   }
 
   /* ---- local reminder checker ---- */
@@ -243,7 +254,9 @@ window.TempoNotifications = (function () {
     if (messaging) return messaging;
     try {
       if (typeof firebase === 'undefined' || !window.TEMPO_FIREBASE_CONFIG) return null;
-      if (!firebase.messaging || !firebase.messaging.isSupported || !firebase.messaging.isSupported()) return null;
+      if (!firebase.messaging) return null;
+      /* Do not gate on firebase.messaging.isSupported(): it has returned false
+         on otherwise-capable installed iOS web apps. Let getToken decide. */
       messaging = firebase.messaging();
       messaging.onMessage(function (payload) {
         var d = payload && payload.data ? payload.data : {};
@@ -257,17 +270,38 @@ window.TempoNotifications = (function () {
     return messaging;
   }
 
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        reject(new Error('Push registration timed out.'));
+      }, ms);
+      promise.then(function (value) {
+        clearTimeout(timer);
+        resolve(value);
+      }, function (err) {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
   function ensureToken() {
     if (!pushSupported()) return Promise.reject(new Error('unsupported'));
     var m = setupMessaging();
     if (!m) return Promise.reject(new Error('unsupported'));
     var vapid = (window.TEMPO_FIREBASE_CONFIG || {}).vapidKey || '';
     if (!vapid) return Promise.reject(new Error('vapid'));
-    return navigator.serviceWorker.ready.then(function (reg) {
+    var token = navigator.serviceWorker.ready.then(function (reg) {
       return m.getToken({ vapidKey: vapid, serviceWorkerRegistration: reg });
-    }).then(function (token) {
-      fcmToken = token;
-      return token;
+    }).catch(function () {
+      /* Some Safari builds reject the explicit registration even though the
+         default one works, so retry before surfacing the error. */
+      return m.getToken({ vapidKey: vapid });
+    });
+    return withTimeout(token, 25000).then(function (value) {
+      if (!value) throw new Error('Push registration returned no token.');
+      fcmToken = value;
+      return value;
     });
   }
 
@@ -332,16 +366,21 @@ window.TempoNotifications = (function () {
       }
       return;
     }
-    if (!notifySupported() || Notification.permission !== 'granted') return;
+    if (!notifySupported()) { setStatus(installHint()); return; }
+    if (Notification.permission === 'denied') {
+      setStatus('Notifications are blocked. Allow them in Settings → Notifications → Tempo.');
+      return;
+    }
     if (pushBusy) { pushAgain = true; return; }
     pushBusy = true;
-    setStatus('Syncing reminders…');
-    ensureToken().then(function () {
-      return postSubscription(true);
-    }).then(function () {
-      setStatus('Reminders are on. They arrive even when Tempo is closed.');
+    setStatus('Connecting background reminders… (' + BUILD + ')');
+    ensureToken().then(function (token) {
+      return postSubscription(true).then(function () { return token; });
+    }).then(function (token) {
+      var tail = token && token.length > 6 ? '…' + token.slice(-6) : '';
+      setStatus('Reminders are on (' + BUILD + '). Push token ' + tail + '.');
     }).catch(function (err) {
-      setStatus(friendlyError(err));
+      setStatus('Background push isn’t connected: ' + friendlyError(err));
     }).then(function () {
       pushBusy = false;
       if (pushAgain) { pushAgain = false; syncPush(); }
@@ -418,12 +457,11 @@ window.TempoNotifications = (function () {
 
   function sendTest() {
     if (!settings.enabled) { requestPermission(); return; }
-    if (!notifySupported() || Notification.permission !== 'granted') { requestPermission(); return; }
-    setStatus('Sending a test…');
-    showLocal('Tempo reminder test', {
-      body: 'Local notifications are working.',
-      tag: 'tempo-test'
-    });
+    if (Notification.permission === 'denied') {
+      setStatus('Notifications are blocked. Allow them in Settings → Notifications → Tempo.');
+      return;
+    }
+    setStatus('Sending a real push test… (' + BUILD + ')');
     var secret = pushSecret();
     ensureToken().then(function () {
       return postSubscription(true);
@@ -439,9 +477,9 @@ window.TempoNotifications = (function () {
         return data;
       });
     }).then(function () {
-      setStatus('Test push sent. Lock your phone to see it arrive.');
+      setStatus('Test push sent (' + BUILD + '). Lock your phone to see it arrive.');
     }).catch(function (err) {
-      setStatus('Local notifications work, but the background push failed: ' + friendlyError(err));
+      setStatus('Test push failed: ' + friendlyError(err));
     });
   }
 
@@ -473,7 +511,11 @@ window.TempoNotifications = (function () {
     });
     setInterval(checkDue, CHECK_MS);
     renderUI();
-    if (settings.enabled && notifySupported() && Notification.permission === 'granted') syncPush();
+    if (settings.enabled) {
+      /* iOS can report Notification.permission as "default" for a moment after
+         a Home Screen app reloads, so give it a beat before re-registering. */
+      setTimeout(syncPush, 1200);
+    }
   }
 
   function init() {
