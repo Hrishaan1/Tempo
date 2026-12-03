@@ -30,6 +30,10 @@
 #notifySwitch:checked+.notify-toggle .switch i{left:21px}
 #notifySwitch:focus-visible+.notify-toggle{outline:2px solid var(--lime);outline-offset:2px}
 .notify-block>.settings-copy{margin-top:8px}
+.notify-status{margin:10px 2px 0;font:600 12.5px/1.4 inherit;color:var(--muted-2)}
+.notify-status:empty{display:none}
+.notify-test{margin-top:8px}
+.notify-test[hidden]{display:none}
 
 .quote-block{padding:26px 4px 14px;text-align:center}
 .quote-text{font:800 24px/1.25 "Georgia","Avenir Next",serif;letter-spacing:-.4px;color:var(--ink);margin:0}

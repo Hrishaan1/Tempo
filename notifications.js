@@ -1,13 +1,27 @@
-/*  Tempo notifications — offline local reminders + optional Firebase push.  */
+/*  Tempo notifications — local reminders + background push.
+ *
+ *  Two delivery paths share one settings switch:
+ *  - Chromium with Notification Triggers schedules reminders on-device and
+ *    fires them while Tempo is closed and offline.
+ *  - Everything else (notably an installed iOS Home Screen app) receives a
+ *    real push from the server. iOS has no local background scheduler, so the
+ *    server is the only way reminders can arrive when the app is closed.
+ *
+ *  Background push deliberately does not require Google sign-in. The device
+ *  mints a random capability secret; the server stores only its hash plus an
+ *  FCM token and a snapshot of the schedule, which is exactly what an installed
+ *  iOS web app can do without an OAuth popup.
+ */
 window.TempoNotifications = (function () {
   'use strict';
 
   var KEY = 'tempo.notify.v1';
   var NOTED_KEY = 'tempo.notified.v1';
-  var HORIZON = 14;        /* days worth of scheduled reminders sent to the service worker */
+  var PUSH_KEY = 'tempo.pushsub.v1';
+  var HORIZON = 14;        /* days of reminders sent to the service worker */
   var MAX_TRIGGERS = 40;   /* Chromium stops showing scheduled notifications past ~100 */
   var CHECK_MS = 20000;    /* local reminder poll while Tempo is open */
-  var DAY = 86400000;
+  var SYNC_DELAY = 800;    /* coalesce rapid schedule edits */
   var MIN = 60000;
 
   var pad = function (n) { return String(n).padStart(2, '0'); };
@@ -15,11 +29,14 @@ window.TempoNotifications = (function () {
   var parseDate = function (k) { var p = k.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
   var todayKey = function () { return dateKey(new Date()); };
   var minsLabel = function (n) { var h = Math.floor(n / 60), m = n % 60; return (h % 12 || 12) + ':' + pad(m) + ' ' + (h >= 12 ? 'PM' : 'AM'); };
+  var apiBase = function () { try { return location.origin; } catch (e) { return ''; } };
 
   var settings = loadSettings();
   var messaging = null;
-  var currentUid = null;
+  var fcmToken = null;
   var debounce = null;
+  var pushBusy = false;
+  var pushAgain = false;
 
   function loadSettings() {
     try {
@@ -32,13 +49,63 @@ window.TempoNotifications = (function () {
     try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) {}
   }
 
+  function notifySupported() {
+    return typeof Notification !== 'undefined';
+  }
+
+  function pushSupported() {
+    return notifySupported() &&
+      ('serviceWorker' in navigator) &&
+      ('PushManager' in window);
+  }
+
+  function isStandalone() {
+    try {
+      return (window.navigator && window.navigator.standalone === true) ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    } catch (e) { return false; }
+  }
+
+  function setStatus(msg) {
+    var el = document.getElementById('notifyStatus');
+    if (el) el.textContent = msg || '';
+  }
+
+  function installHint() {
+    var ua = String(navigator.userAgent || '');
+    var iOS = /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (iOS) return 'On iPhone or iPad, add Tempo to your Home Screen first, then open it from there.';
+    if (/Macintosh/.test(ua)) return 'On macOS, add Tempo to your Dock from Safari’s Share menu, then open it from there.';
+    return 'This browser can’t receive web push. Try Chrome, Edge, or an installed app window.';
+  }
+
+  function friendlyError(err) {
+    var msg = String((err && err.message) || err || '');
+    if (msg === 'unsupported') {
+      return isStandalone()
+        ? 'This device couldn’t start push notifications. Try closing and reopening Tempo from your Home Screen or Dock.'
+        : installHint();
+    }
+    if (msg === 'permission' || /permission-blocked|permission denied/i.test(msg)) {
+      return 'Notifications are blocked. Allow them in your device settings for Tempo.';
+    }
+    if (msg === 'vapid') return 'Push isn’t configured for this build.';
+    if (msg === 'secret') return 'This browser can’t create a secure reminder token.';
+    if (/unsupported-browser|not supported|unsupported/i.test(msg)) return installHint();
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'Couldn’t reach the server. Check your connection and try again.';
+    return msg || 'Something went wrong.';
+  }
+
+  /* ---- local reminder checker ---- */
+
   function supportsTriggers() {
     return typeof Notification !== 'undefined' &&
       'showTrigger' in Notification.prototype &&
       typeof self.TimestampTrigger !== 'undefined';
   }
 
-  /* The service worker owns reminders on browsers that can schedule them ahead of time. */
+  /* The service worker owns offline reminders on browsers that can schedule them. */
   function swHandlesReminders() {
     return supportsTriggers() &&
       ('serviceWorker' in navigator) &&
@@ -78,7 +145,7 @@ window.TempoNotifications = (function () {
     var list = [];
     outer:
     for (var d = 0; d < HORIZON; d++) {
-      var k = dateKey(new Date(Date.now() + d * DAY));
+      var k = dateKey(new Date(Date.now() + d * 86400000));
       var recs = occurrencesForDay(k);
       for (var i = 0; i < recs.length; i++) {
         var time = occurrenceTime(k, recs[i].start) - settings.lead * MIN;
@@ -99,7 +166,7 @@ window.TempoNotifications = (function () {
   }
 
   function syncTriggers() {
-    var enabled = settings.enabled && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    var enabled = settings.enabled && notifySupported() && Notification.permission === 'granted';
     send({ type: 'TEMPO_TRIGGERS', enabled: enabled, triggers: enabled ? computeTriggers(Date.now()) : [] });
     checkDue();
   }
@@ -108,8 +175,8 @@ window.TempoNotifications = (function () {
     clearTimeout(debounce);
     debounce = setTimeout(function () {
       syncTriggers();
-      if (currentUid) tokenMaintenance();
-    }, 600);
+      syncPush();
+    }, SYNC_DELAY);
   }
 
   function send(msg) {
@@ -122,8 +189,6 @@ window.TempoNotifications = (function () {
     } catch (e) {}
   }
 
-  /* ---- local reminder checker (open-app path on browsers without Notification Triggers) ---- */
-
   function markNotified(key) {
     var list = (function () { try { return JSON.parse(localStorage.getItem(NOTED_KEY) || '[]'); } catch (e) { return []; } })();
     if (list.indexOf(key) !== -1) return false;
@@ -133,9 +198,31 @@ window.TempoNotifications = (function () {
     return true;
   }
 
+  /* iOS Safari does not support the Notification constructor; persistent
+     notifications must go through the service worker on every platform. */
+  function showLocal(title, options) {
+    options = options || {};
+    var opts = {
+      body: options.body || '',
+      icon: options.icon || './favicon.svg',
+      badge: options.badge || './favicon.svg',
+      tag: options.tag || 'tempo',
+      data: options.data || { url: './' }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready.then(function (reg) {
+        return reg.showNotification(title, opts);
+      }).catch(function () {
+        try { new Notification(title, opts); } catch (e) {}
+      });
+      return;
+    }
+    try { new Notification(title, opts); } catch (e) {}
+  }
+
   function checkDue() {
-    if (!settings.enabled || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-    if (swHandlesReminders()) return; /* the service worker will handle it */
+    if (!settings.enabled || !notifySupported() || Notification.permission !== 'granted') return;
+    if (swHandlesReminders()) return;
     var now = Date.now(), k = todayKey(), recs = occurrencesForDay(k);
     for (var i = 0; i < recs.length; i++) {
       var start = occurrenceTime(k, recs[i].start);
@@ -143,85 +230,122 @@ window.TempoNotifications = (function () {
       if (now < trig || now > start + 2 * MIN) continue;
       var nk = recs[i].id + '|' + k + '|' + settings.lead;
       if (!markNotified(nk)) continue;
-      try {
-        new Notification(recs[i].title, {
-          body: minsLabel(recs[i].start) + ' \u2013 ' + minsLabel(recs[i].end),
-          icon: './favicon.svg',
-          tag: 'tempo-' + recs[i].id + '-' + k
-        });
-      } catch (e) {}
+      showLocal(recs[i].title, {
+        body: minsLabel(recs[i].start) + ' \u2013 ' + minsLabel(recs[i].end),
+        tag: 'tempo-' + recs[i].id + '-' + k
+      });
     }
   }
 
-  /* ---- Firebase push (FCM) ---- */
-
-  function fcmAvailable() {
-    try {
-      return typeof firebase !== 'undefined' && !!window.TEMPO_FIREBASE_CONFIG && firebase.messaging && firebase.messaging().isSupported && firebase.messaging().isSupported();
-    } catch (e) { return false; }
-  }
+  /* ---- background push ---- */
 
   function setupMessaging() {
-    if (messaging || !fcmAvailable()) return;
+    if (messaging) return messaging;
     try {
+      if (typeof firebase === 'undefined' || !window.TEMPO_FIREBASE_CONFIG) return null;
+      if (!firebase.messaging || !firebase.messaging.isSupported || !firebase.messaging.isSupported()) return null;
       messaging = firebase.messaging();
       messaging.onMessage(function (payload) {
         var d = payload && payload.data ? payload.data : {};
-        var t = d.title || 'Tempo', b = d.body || '';
-        if (window.TempoApp) window.TempoApp.toast(t + (b ? ': ' + b : ''));
+        showLocal(d.title || 'Tempo', {
+          body: d.body || '',
+          tag: d.tag || 'tempo-push',
+          data: { url: d.url || './' }
+        });
       });
-      messaging.onTokenRefresh(function () { tokenMaintenance(); });
     } catch (e) { messaging = null; }
+    return messaging;
   }
 
-  function db() {
-    try { return firebase.firestore(); } catch (e) { return null; }
-  }
-
-  function getTokenReg() {
-    var p;
-    try {
-      p = ('serviceWorker' in navigator && navigator.serviceWorker.getRegistration)
-        ? navigator.serviceWorker.getRegistration('./firebase-messaging-sw.js')
-        : Promise.resolve(null);
-    } catch (e) { p = Promise.resolve(null); }
-    return p.then(function (reg) {
-      return messaging.getToken({ vapidKey: (window.TEMPO_FIREBASE_CONFIG || {}).vapidKey || '', serviceWorkerRegistration: reg || undefined });
+  function ensureToken() {
+    if (!pushSupported()) return Promise.reject(new Error('unsupported'));
+    var m = setupMessaging();
+    if (!m) return Promise.reject(new Error('unsupported'));
+    var vapid = (window.TEMPO_FIREBASE_CONFIG || {}).vapidKey || '';
+    if (!vapid) return Promise.reject(new Error('vapid'));
+    return navigator.serviceWorker.ready.then(function (reg) {
+      return m.getToken({ vapidKey: vapid, serviceWorkerRegistration: reg });
+    }).then(function (token) {
+      fcmToken = token;
+      return token;
     });
   }
 
-  function tokenMaintenance() {
-    if (!messaging || !currentUid) return;
-    var store = db();
-    if (!store) return;
-    var ref = store.collection('users').doc(currentUid);
-    store.collection('users').doc(currentUid).collection('notificationSettings').doc('main').set({
-      enabled: settings.enabled && Notification.permission === 'granted',
-      lead: settings.lead
-    }).catch(function () {});
-
-    if (!(settings.enabled && Notification.permission === 'granted')) {
-      removeFcmToken(ref);
-      return;
-    }
-    var vapid = (window.TEMPO_FIREBASE_CONFIG && window.TEMPO_FIREBASE_CONFIG.vapidKey) || '';
-    if (!vapid) { renderUI(); return; }
-    getTokenReg().then(function (token) {
-      if (!token) { renderUI(); return; }
-      ref.set({ fcmTokens: { [token]: firebase.firestore.FieldValue.serverTimestamp() } }, { merge: true })
-        .then(renderUI)
-        .catch(renderUI);
-    }).catch(renderUI);
+  function randomSecret() {
+    try {
+      var a = new Uint8Array(32);
+      (window.crypto || window.msCrypto).getRandomValues(a);
+      return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    } catch (e) { return null; }
   }
 
-  function removeFcmToken(ref) {
-    if (!messaging) return;
-    var vapid = (window.TEMPO_FIREBASE_CONFIG || {}).vapidKey || '';
-    if (!vapid) return;
-    getTokenReg().then(function (token) {
-      if (!token) return;
-      ref.update({ ['fcmTokens.' + token]: firebase.firestore.FieldValue.delete() }).catch(function () {});
-    }).catch(function () {});
+  function pushSecret() {
+    try {
+      var s = localStorage.getItem(PUSH_KEY);
+      if (s && /^[a-f0-9]{64}$/.test(s)) return s;
+      s = randomSecret();
+      if (s) localStorage.setItem(PUSH_KEY, s);
+      return s;
+    } catch (e) { return null; }
+  }
+
+  function hasSecret() {
+    try { return /^[a-f0-9]{64}$/.test(localStorage.getItem(PUSH_KEY) || ''); } catch (e) { return false; }
+  }
+
+  function localTimeZone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+  }
+
+  function postSubscription(enabled) {
+    var secret = pushSecret();
+    if (!secret) return Promise.reject(new Error('secret'));
+    var body = { secret: secret, enabled: !!enabled };
+    if (enabled) {
+      if (!fcmToken) return Promise.reject(new Error('unsupported'));
+      var app = window.TempoApp;
+      var state = app && app.getState ? app.getState() : null;
+      body.token = fcmToken;
+      body.lead = settings.lead;
+      body.timeZone = localTimeZone();
+      body.tzOffset = new Date().getTimezoneOffset();
+      body.events = state ? state.events : [];
+    }
+    return fetch(apiBase() + '/api/pushSubscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error((data && data.error) || ('Request failed (' + res.status + ').'));
+        return data;
+      });
+    });
+  }
+
+  function syncPush() {
+    if (!settings.enabled) {
+      if (hasSecret()) {
+        postSubscription(false).then(function () {
+          try { localStorage.removeItem(PUSH_KEY); } catch (e) {}
+        }).catch(function () {});
+      }
+      return;
+    }
+    if (!notifySupported() || Notification.permission !== 'granted') return;
+    if (pushBusy) { pushAgain = true; return; }
+    pushBusy = true;
+    setStatus('Syncing reminders…');
+    ensureToken().then(function () {
+      return postSubscription(true);
+    }).then(function () {
+      setStatus('Reminders are on. They arrive even when Tempo is closed.');
+    }).catch(function (err) {
+      setStatus(friendlyError(err));
+    }).then(function () {
+      pushBusy = false;
+      if (pushAgain) { pushAgain = false; syncPush(); }
+    });
   }
 
   /* ---- settings UI ---- */
@@ -229,36 +353,49 @@ window.TempoNotifications = (function () {
   function renderUI() {
     var sw = document.getElementById('notifySwitch');
     var opts = document.getElementById('notifyOptions');
+    var test = document.getElementById('notifyTest');
     if (sw) {
       sw.checked = !!settings.enabled;
-      sw.disabled = typeof Notification === 'undefined';
+      sw.disabled = !notifySupported();
     }
     if (opts) opts.hidden = !settings.enabled;
+    if (test) test.hidden = !settings.enabled;
+    if (!notifySupported() && !isStandalone()) {
+      setStatus(installHint());
+    }
+  }
+
+  function askPermission(done) {
+    var settled = false;
+    function finish(result) { if (settled) return; settled = true; done(result); }
+    try {
+      var result = Notification.requestPermission(finish);
+      if (result && typeof result.then === 'function') {
+        result.then(finish, function () { finish('denied'); });
+      }
+    } catch (e) { finish('denied'); }
   }
 
   function requestPermission() {
-    if (typeof Notification === 'undefined') {
-      if (window.TempoApp) window.TempoApp.toast('Notifications aren\u2019t supported here.');
+    if (!notifySupported()) {
+      renderUI();
       return;
     }
     if (Notification.permission === 'granted') { enable(); return; }
     if (Notification.permission === 'denied') {
-      if (window.TempoApp) window.TempoApp.toast('Notifications are blocked for this site in your browser settings.');
+      setStatus('Notifications are blocked. Allow them in Settings → Notifications → Tempo.');
       renderUI();
       return;
     }
-    var p;
-    try { p = Notification.requestPermission(); } catch (e) {
-      try { p = Promise.resolve(Notification.requestPermission(function () {})); } catch (e2) { p = Promise.resolve('denied'); }
-    }
-    Promise.resolve(p).then(function (r) {
-      if (r === 'granted') enable();
-      else {
-        var sw = document.getElementById('notifySwitch');
-        if (sw) sw.checked = false;
-      }
+    askPermission(function (r) {
+      if (r === 'granted') { enable(); return; }
+      settings.enabled = false;
+      saveSettings();
+      var sw = document.getElementById('notifySwitch');
+      if (sw) sw.checked = false;
       renderUI();
       syncTriggers();
+      syncPush();
     });
   }
 
@@ -267,20 +404,51 @@ window.TempoNotifications = (function () {
     saveSettings();
     renderUI();
     syncTriggers();
-    if (currentUid) tokenMaintenance();
+    syncPush();
   }
 
   function disable() {
     settings.enabled = false;
     saveSettings();
     renderUI();
+    setStatus('Reminders are off.');
     syncTriggers();
-    if (currentUid) tokenMaintenance();
+    syncPush();
+  }
+
+  function sendTest() {
+    if (!settings.enabled) { requestPermission(); return; }
+    if (!notifySupported() || Notification.permission !== 'granted') { requestPermission(); return; }
+    setStatus('Sending a test…');
+    showLocal('Tempo reminder test', {
+      body: 'Local notifications are working.',
+      tag: 'tempo-test'
+    });
+    var secret = pushSecret();
+    ensureToken().then(function () {
+      return postSubscription(true);
+    }).then(function () {
+      return fetch(apiBase() + '/api/sendTestPush', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret: secret })
+      });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error((data && data.error) || ('Request failed (' + res.status + ').'));
+        return data;
+      });
+    }).then(function () {
+      setStatus('Test push sent. Lock your phone to see it arrive.');
+    }).catch(function (err) {
+      setStatus('Local notifications work, but the background push failed: ' + friendlyError(err));
+    });
   }
 
   function setupUI() {
     var sw = document.getElementById('notifySwitch');
     var lead = document.getElementById('notifyLead');
+    var test = document.getElementById('notifyTest');
     if (sw) {
       sw.onchange = function () {
         if (sw.checked) requestPermission();
@@ -293,14 +461,19 @@ window.TempoNotifications = (function () {
         settings.lead = Number(lead.value) || 0;
         saveSettings();
         syncTriggers();
-        if (currentUid) tokenMaintenance();
+        syncPush();
       };
     }
+    if (test) test.onclick = sendTest;
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') scheduleUpdate();
+      if (document.visibilityState === 'visible') {
+        scheduleUpdate();
+        renderUI();
+      }
     });
     setInterval(checkDue, CHECK_MS);
     renderUI();
+    if (settings.enabled && notifySupported() && Notification.permission === 'granted') syncPush();
   }
 
   function init() {
@@ -310,9 +483,8 @@ window.TempoNotifications = (function () {
   }
 
   function onAuthChanged(uid) {
-    currentUid = uid || null;
-    if (uid) tokenMaintenance();
-    else renderUI();
+    /* Subscriptions are device-scoped; auth changes just refresh the schedule. */
+    if (uid) scheduleUpdate();
   }
 
   return {
@@ -320,7 +492,9 @@ window.TempoNotifications = (function () {
     onAuthChanged: onAuthChanged,
     scheduleUpdate: scheduleUpdate,
     syncTriggers: syncTriggers,
+    syncPush: syncPush,
     checkDue: checkDue,
+    sendTest: sendTest,
     getSettings: function () { return settings; }
   };
 })();

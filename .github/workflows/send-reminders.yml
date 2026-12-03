@@ -1,0 +1,31 @@
+name: Send Tempo reminders
+
+# GitHub Actions runs this every ~5 minutes, which is closer to real-time than
+# the Vercel Hobby cron limit and needs no paid plan. The endpoint is
+# idempotent, so overlapping or retried runs cannot double-send.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: tempo-reminders
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger reminder sender
+        env:
+          REMINDER_URL: ${{ vars.TEMPO_REMINDER_URL || 'https://tempo-scheduler.vercel.app/api/sendReminders' }}
+          REMINDER_CRON_SECRET: ${{ secrets.TEMPO_REMINDER_CRON_SECRET }}
+        run: |
+          headers=()
+          if [ -n "$REMINDER_CRON_SECRET" ]; then
+            headers=(-H "Authorization: Bearer $REMINDER_CRON_SECRET")
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 5 --max-time 60 \
+            "${headers[@]}" "$REMINDER_URL"

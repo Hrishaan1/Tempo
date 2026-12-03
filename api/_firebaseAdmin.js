@@ -39,6 +39,16 @@ function getDb() {
   return admin.firestore();
 }
 
+function getMessaging() {
+  init();
+  return admin.messaging();
+}
+
+function getAuth() {
+  init();
+  return admin.auth();
+}
+
 async function verifyBearer(req) {
   init();
   const header = String((req.headers && (req.headers.authorization || req.headers.Authorization)) || '');
@@ -64,4 +74,10 @@ async function verifyBearer(req) {
   return decoded.uid;
 }
 
-module.exports = { getDb, verifyBearer, serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp() };
+module.exports = {
+  getDb,
+  getMessaging,
+  getAuth,
+  verifyBearer,
+  serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp()
+};

@@ -3,7 +3,7 @@ self.importScripts('./firebase-config.js');
 self.importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js');
 self.importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js');
 
-const CACHE = 'tempo-static-v8';
+const CACHE = 'tempo-static-v11';
 const ASSETS = ['./', './index.html', './styles.css', './extras.css', './wordmark.css', './todos.css', './themes.css', './app.js', './fixes.js', './firebase.js', './notifications.js', './calendar.js', './manifest.webmanifest', './favicon.svg', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(
@@ -94,10 +94,16 @@ async function armTriggers() {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || './';
+  const data = e.notification.data || {};
+  const fcm = data.FCM_MSG && data.FCM_MSG.data ? data.FCM_MSG.data : {};
+  const url = data.url || fcm.url || './';
   e.waitUntil(
-    clients.matchAll({ type: 'window' }).then((wins) => {
-      if (wins[0]) { wins[0].focus(); return; }
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
+      for (const win of wins) {
+        if (win.url && win.url.indexOf(self.location.origin) === 0) {
+          return win.focus();
+        }
+      }
       return clients.openWindow(url);
     })
   );
@@ -110,6 +116,9 @@ if (self.TEMPO_FIREBASE_CONFIG && self.firebase) {
     firebase.initializeApp(self.TEMPO_FIREBASE_CONFIG);
     const messaging = firebase.messaging();
     messaging.onBackgroundMessage((payload) => {
+      /* The SDK displays notification payloads itself. Only hand-display
+         data-only messages so Safari never gets a duplicate. */
+      if (payload && payload.notification) return;
       const d = (payload && payload.data) || {};
       const tag = d.tag || 'tempo-push';
       const opts = {
@@ -117,7 +126,6 @@ if (self.TEMPO_FIREBASE_CONFIG && self.firebase) {
         icon: d.icon || './favicon.svg',
         badge: d.icon || './favicon.svg',
         tag: tag,
-        renotify: true,
         data: { url: d.url || './', id: d.id || '' }
       };
       return self.registration.showNotification(d.title || 'Tempo', opts);

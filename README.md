@@ -50,35 +50,34 @@ Then, from any screen, open settings and **Continue with Google**. If both local
 
 ## Reminders (notifications)
 
-Tempo can nudge you before each time block starts. Reminders are scheduled **on your device**, so they fire even with no internet.
+Tempo can nudge you before each time block starts. There are two delivery paths behind the same **Settings → Remindless** switch:
 
-1. Open **Settings → Remindless** and flip on **Remind me before blocks**.
-2. Allow notifications when the browser asks. (On iPhone/iPad, install the app to your home screen first — web notifications require an installed PWA.)
-3. Pick a lead time: at start, or 5 / 15 / 30 minutes before.
+- **Chromium (Android; desktop Chrome/Edge)** — the Notification Triggers API schedules reminders **on-device**, so they fire while Tempo is closed and offline.
+- **Everything else, including an installed iOS Home Screen app** — the server sends a real push through Firebase Cloud Messaging. iOS has no local background scheduler, so this is the only way reminders arrive when the app is closed.
 
-How delivery works:
+1. Open **Settings → Remindless**, flip on **Remind me before blocks**, and allow notifications.
+2. Pick a lead time: at start, or 5 / 15 / 30 minutes before.
+3. Tap **Send a test notification** to verify the whole path. On iPhone, lock the screen after tapping to see the push arrive.
+4. On iPhone/iPad you must first use **Share → Add to Home Screen** and open Tempo from that icon. Safari tabs (and Google sign-in popups) do not support web push.
 
-- **Chromium (Android; desktop Chrome/Edge with the trigger flag)** — Tempo schedules each reminder on-device via the Notification Triggers API. It fires even when Tempo is closed and fully offline.
-- **Other browsers (incl. iOS Safari and Firefox)** — reminders appear while Tempo is open; the page checks every 20 seconds.
-- Every schedule change re-arms pending reminders, so edited or deleted blocks never fire stale alerts. Show a reminder once per block, per lead time, per day.
+### How the closed-app push path works
 
-### Firebase push — deliver reminders when Tempo is closed
+- The device creates a random 256-bit capability secret in `localStorage` (`tempo.pushsub.v1`). Only `sha256(secret)` is used as the Firestore document id in the top-level `pushSubscriptions` collection, so the plaintext secret never reaches the server.
+- `POST /api/pushSubscription` stores the FCM token, lead time, IANA time zone, and a sanitized snapshot of the schedule. No sign-in is required, which is what makes this work inside an installed iOS app where Google OAuth is unavailable.
+- Every schedule change re-posts the snapshot (debounced). Turning reminders off deletes the subscription.
+- `GET|POST /api/sendReminders` scans subscriptions, compares the current **wall-clock time in the device's time zone** with upcoming blocks (30-minute catch-up window), claims each reminder in a transaction, then sends it. Overlapping runs cannot double-send. Invalid FCM tokens are deleted automatically.
+- `/api/sendReminders` is scheduled by `.github/workflows/send-reminders.yml` every ~5 minutes. Set `REMINDER_CRON_SECRET` in Vercel and the matching `TEMPO_REMINDER_CRON_SECRET` GitHub secret to require `Authorization: Bearer …`. The endpoint is idempotent, so it is safe to call from Vercel Cron, Firebase Functions (`functions/index.js`), or a manual curl.
 
-The offline path covers Chromium. To get the OS to deliver the nudge on every device (even with the app closed, on any supported browser), forward due reminders through Firebase Cloud Messaging:
+### One-time setup
 
-1. Firebase console → **Project settings → Cloud Messaging → Web push certificates**. Copy the *key pair* into `firebase-config.js` as `vapidKey: '...'`.
-2. Deploy the sender function (already in `functions/`) so a server can push at the right time. Scheduled triggers need the Blaze (pay-as-you-go) plan:
-   ```
-   cd functions
-   npm install
-   firebase use tempo-67a44                       # or your project id
-   firebase deploy --only functions:sendReminders
-   ```
-3. Sign in with Google in Tempo and enable reminders. Tempo stores this device's token under `users/{uid}/fcmTokens` and your prefs under `users/{uid}/notificationSettings/main`.
-4. `sendReminders` runs every 5 minutes: it compares your schedule to the current time (using the timezone saved with the schedule) and pushes to every signed-in device. To test the wiring without waiting, deploy `sendTestPush` as well and call it from the app.
-5. A one-off test is also possible from Firebase console → **Cloud Messaging → Send test message** to the device you're signed in on.
+1. **Vercel env** — add `FIREBASE_SERVICE_ACCOUNT` (service-account JSON). The Apple Calendar route already uses it.
+2. **Firebase** — enable **Cloud Messaging** and the **Firebase Cloud Messaging API** for project `tempo-67a44`. `firebase-config.js` already contains the web app config and VAPID key.
+3. **Scheduler** — enable Actions on the repo. The bundled workflow calls `https://tempo-scheduler.vercel.app/api/sendReminders`. GitHub pauses scheduled workflows after long repo inactivity; re-enable it if reminders stop.
+4. **Firestore rules** — `pushSubscriptions` is server-only. The existing rules already deny clients; the Admin SDK (Vercel) bypasses them. See `firestore.rules`.
 
-Files: `notifications.js` (client engine + token management), `firebase-messaging-sw.js` (push + offline-scheduled service worker), `functions/index.js` (server sender). The existing `firestore.rules` already permits each user to read/write these new paths.
+Files: `notifications.js` (client engine, token + capability sync, local checks), `firebase-messaging-sw.js` (push display + offline-scheduled reminders), `api/pushSubscription.js`, `api/sendReminders.js`, `api/sendTestPush.js`, `functions/reminders.js` (shared sender), `functions/index.js` (optional Firebase Function wrapper).
+
+**Note:** `new Notification()` does not work on iOS Safari. All reminders are shown via `ServiceWorkerRegistration.showNotification()`, which is why the service worker is required.
 
 ## Apple Calendar feed (one-way)
 
