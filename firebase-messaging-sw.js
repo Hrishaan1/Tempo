@@ -3,7 +3,7 @@ self.importScripts('./firebase-config.js');
 self.importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js');
 self.importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js');
 
-const CACHE = 'tempo-static-v13';
+const CACHE = 'tempo-static-v14';
 const ASSETS = ['./', './index.html', './styles.css', './extras.css', './wordmark.css', './todos.css', './themes.css', './app.js', './fixes.js', './install.js', './firebase.js', './notifications.js', './calendar.js', './manifest.webmanifest', './favicon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(

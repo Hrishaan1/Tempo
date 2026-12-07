@@ -7,5 +7,5 @@ self.TEMPO_FIREBASE_CONFIG={
     storageBucket:'tempo-67a44.firebasestorage.app',
     messagingSenderId:'742146533275',
     appId:'1:742146533275:web:6367f97914efba3033633e',
-    vapidKey:'BPWCjtxREDAaa7V6S7syjkj4wgPmvQyh2ilKndTburPqFgKaVgXri66UkJpkvhyrPG8oaHXhB9pd0D6c26wvmUgx'
+    vapidKey:'BPWCjtxREDAaa7V6S7syjkj4wgPmvQyh2ilKndTburPqFgKaVgXri66UkJpkvhyrPG8oaHXhB9pd0D6c26wvmUg'
 };

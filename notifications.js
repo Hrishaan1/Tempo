@@ -292,12 +292,18 @@ window.TempoNotifications = (function () {
     });
   }
 
+  function validVapid(key) {
+    var normalized = String(key || '').replace(/=+$/, '');
+    return normalized.length === 87 && /^B[A-Za-z0-9_-]{86}$/.test(normalized);
+  }
+
   function ensureToken() {
     if (!pushSupported()) return Promise.reject(new Error('unsupported'));
     var m = setupMessaging();
     if (!m) return Promise.reject(new Error('unsupported'));
     var vapid = (window.TEMPO_FIREBASE_CONFIG || {}).vapidKey || '';
     if (!vapid) return Promise.reject(new Error('vapid'));
+    if (!validVapid(vapid)) return Promise.reject(new Error('Push key looks malformed. Copy the Web Push certificate public key again.'));
     var token = navigator.serviceWorker.ready.then(function (reg) {
       return m.getToken({ vapidKey: vapid, serviceWorkerRegistration: reg });
     }).catch(function () {
