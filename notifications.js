@@ -62,8 +62,15 @@ window.TempoNotifications = (function () {
 
   function isStandalone() {
     try {
-      return (window.navigator && window.navigator.standalone === true) ||
-        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      if (window.navigator && window.navigator.standalone === true) return true;
+      if (!window.matchMedia) return false;
+      var modes = ['standalone', 'minimal-ui', 'window-controls-overlay'];
+      for (var i = 0; i < modes.length; i++) {
+        try {
+          if (window.matchMedia('(display-mode: ' + modes[i] + ')').matches) return true;
+        } catch (e) {}
+      }
+      return false;
     } catch (e) { return false; }
   }
 
@@ -77,7 +84,7 @@ window.TempoNotifications = (function () {
     var iOS = /iPad|iPhone|iPod/.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (iOS) return 'On iPhone or iPad, add Tempo to your Home Screen first, then open it from there.';
-    if (/Macintosh/.test(ua)) return 'On macOS, add Tempo to your Dock from Safari’s Share menu, then open it from there.';
+    if (/Macintosh/.test(ua)) return 'On macOS, add Tempo to your Dock from Safari’s File menu (Add to Dock), then open it from there.';
     return 'This browser can’t receive web push. Try Chrome, Edge, or an installed app window.';
   }
 

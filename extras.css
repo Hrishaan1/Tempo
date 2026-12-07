@@ -35,6 +35,27 @@
 .notify-test{margin-top:8px}
 .notify-test[hidden]{display:none}
 
+/* Install / add-to-home prompt */
+.install-sheet{max-height:min(88vh,720px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.install-hero{display:flex;align-items:center;gap:14px;margin:2px 0 15px}
+.install-hero img{width:64px;height:64px;flex:none;border-radius:17px;background:var(--surf-2);box-shadow:0 10px 24px color-mix(in srgb,var(--plum) 28%,transparent 72%)}
+.install-hero b{display:block;font:800 17px/1.2 inherit;color:var(--ink)}
+.install-hero small{display:block;margin-top:3px;font:600 11.5px/1.35 inherit;color:color-mix(in srgb,var(--ink) 72%,var(--paper) 28%)}
+.install-lead{margin:0 0 4px;font-size:13.5px;line-height:1.5;color:color-mix(in srgb,var(--ink) 72%,var(--paper) 28%)}
+.install-sheet .eyebrow{color:color-mix(in srgb,var(--ink) 78%,var(--paper) 22%)}
+.install-steps{list-style:none;counter-reset:install-step;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:11px}
+.install-steps li{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start;counter-increment:install-step;font:600 13px/1.45 inherit;color:color-mix(in srgb,var(--ink) 72%,var(--paper) 28%)}
+.install-steps li:before{content:counter(install-step);display:grid;place-items:center;width:24px;height:24px;border-radius:9px;background:var(--accent-2-soft);color:var(--accent-2-deep);font:800 11px/1 inherit}
+.install-steps b{color:var(--ink);font-weight:800}
+.install-steps[hidden]{display:none}
+.install-note{margin:12px 2px 0;font:600 12px/1.4 inherit;color:color-mix(in srgb,var(--ink) 72%,var(--paper) 28%)}
+.install-note:empty{display:none}
+.install-secondary{display:block;width:100%;margin:11px 0 0;border:1px solid var(--line-3);border-radius:12px;background:var(--surf-2);padding:12px;color:var(--ink);font:700 12px inherit;text-align:center;cursor:pointer}
+.install-secondary[hidden]{display:none}
+.install-sheet .save-button{margin-top:16px}
+@media(hover:hover) and (pointer:fine){.install-secondary:hover{background:var(--ink-03);transform:translateY(-1px)}}
+@media(prefers-reduced-motion:reduce){.install-hero img{box-shadow:none}}
+
 .quote-block{padding:26px 4px 14px;text-align:center}
 .quote-text{font:800 24px/1.25 "Georgia","Avenir Next",serif;letter-spacing:-.4px;color:var(--ink);margin:0}
 .quote-source{font:600 12.5px inherit;color:var(--muted-2);margin:14px 0 0}
