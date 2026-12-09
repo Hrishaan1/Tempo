@@ -64,6 +64,7 @@ window.TempoFirebase = (function () {
       app.setEvents(parsed);
       if (Array.isArray(cloud.todos)) app.setTodos(cloud.todos.filter(app.validTodo));
       if (Array.isArray(cloud.allDay)) app.setAllDay(cloud.allDay.filter(app.validAllDay));
+      if (Array.isArray(cloud.templates)) app.setTemplates(cloud.templates.filter(app.validTemplate));
       app.setSelectedDate(/^\d{4}-\d{2}-\d{2}$/.test(cloud.selectedDate || '')
         ? cloud.selectedDate : app.todayKey());
       if (cloud.settings && typeof cloud.settings === 'object') app.setSettings(cloud.settings);
@@ -107,6 +108,7 @@ window.TempoFirebase = (function () {
       events: app.getState().events,
       todos: app.getState().todos || [],
       allDay: app.getState().allDay || [],
+      templates: app.getState().templates || [],
       selectedDate: app.getState().selectedDate,
       settings: app.getState().settings,
       updatedAt: new Date().toISOString(),
@@ -131,6 +133,7 @@ window.TempoFirebase = (function () {
       app.setEvents(data.events.filter(app.validEvent));
       if (Array.isArray(data.todos)) app.setTodos(data.todos.filter(app.validTodo));
       if (Array.isArray(data.allDay)) app.setAllDay(data.allDay.filter(app.validAllDay));
+      if (Array.isArray(data.templates)) app.setTemplates(data.templates.filter(app.validTemplate));
       if (/^\d{4}-\d{2}-\d{2}$/.test(data.selectedDate || '')) app.setSelectedDate(data.selectedDate);
       if (data.settings && typeof data.settings === 'object') app.setSettings(data.settings);
       app.render();

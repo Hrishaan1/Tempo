@@ -22,6 +22,7 @@ The app is a single static page: no build step, no framework, no dependencies. S
 - Hover animations (desktop) and tap/press feedback (all devices)
 - Responsive: a phone-first single column on small screens, plus a side panel of weekly insights on wide screens
 - Offline-first: schedules persist in `localStorage` and the app installs as a PWA
+- Day templates: save a day's blocks as a named template, then apply it to any day — added alongside, or in place of, what is already planned
 - Import/export JSON backups and a one-click demo schedule
 - Optional cross-device sync via Google sign-in and Firestore
 

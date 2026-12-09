@@ -93,6 +93,16 @@ function validAllDay(a){
   return true;
 }
 
+function validTemplate(t){
+  if(!t||typeof t.id!=='string'||typeof t.name!=='string')return false;
+  const name=t.name.trim();
+  if(!name||name.length>40)return false;
+  if(!Array.isArray(t.blocks)||!t.blocks.length||t.blocks.length>60)return false;
+  return t.blocks.every(b=>b&&typeof b.title==='string'&&!!b.title.trim()&&b.title.length<=80
+    &&Number.isInteger(b.start)&&Number.isInteger(b.end)&&b.start>=0&&b.end<=1440&&b.end>b.start
+    &&['peach','lilac','aqua','lime'].includes(b.color));
+}
+
 function load(){
   try{
     const x=JSON.parse(localStorage.getItem(STORE)||'{}');
@@ -101,6 +111,7 @@ function load(){
       events:Array.isArray(x.events)?x.events.filter(validEvent):[],
       todos:Array.isArray(x.todos)?x.todos.filter(validTodo):[],
       allDay:Array.isArray(x.allDay)?x.allDay.filter(validAllDay):[],
+      templates:Array.isArray(x.templates)?x.templates.filter(validTemplate):[],
       selectedDate:/^\d{4}-\d{2}-\d{2}$/.test(x.selectedDate||'')?x.selectedDate:todayKey(),
       settings:{
         breakLength:Number.isInteger(raw.breakLength)&&raw.breakLength>=0?raw.breakLength:DEF_BREAK,
@@ -110,8 +121,7 @@ function load(){
         categories:normCategories(raw.categories)
       }
     };
-  }catch{return{events:[],todos:[],allDay:[],selectedDate:todayKey(),settings:{breakLength:DEF_BREAK,frameStart:DEF_START,frameEnd:DEF_END,theme:DEFAULT_THEME,categories:defaultCategories()}}}
-}
+    }catch{return{events:[],todos:[],allDay:[],templates:[],selectedDate:todayKey(),settings:{breakLength:DEF_BREAK,frameStart:DEF_START,frameEnd:DEF_END,theme:DEFAULT_THEME,categories:defaultCategories()}}}}
 
 let state=load(),activeEvent=null,returnFocus=null,editDate=null,activeType='peach',composerTouched=false;
 
@@ -653,6 +663,167 @@ function openDetail(e){
   show('detailSheet');
 }
 
+/* ---- Day templates: save a day, apply it to any day ---- */
+let nameSheetMode='save',nameSheetId=null,activeTemplate=null;
+
+function dayTemplateBlocks(k){
+  return eventList(k).map(e=>({title:e.title.trim().slice(0,80),start:e.start,end:e.end,color:e.color,locked:!!e.locked}));
+}
+
+function templateMins(t){return t.blocks.reduce((n,b)=>n+b.end-b.start,0)}
+
+function templateNameTaken(name,ignoreId){
+  const n=name.trim().toLowerCase();
+  return (state.templates||[]).some(t=>t.id!==ignoreId&&t.name.trim().toLowerCase()===n);
+}
+
+function renderTemplates(){
+  if(!Array.isArray(state.templates))state.templates=[];
+  const k=state.selectedDate,blocks=dayTemplateBlocks(k);
+  const mins=blocks.reduce((n,b)=>n+b.end-b.start,0);
+  $('#templatesDayLabel').textContent=fmt(k,true);
+  $('#templatesDayCount').textContent=blocks.length
+    ? `${blocks.length} block${blocks.length===1?'':'s'} \u00b7 ${durationLabel(mins)} ready to save.`
+    : 'This day has no blocks yet \u2014 add one first.';
+  const saveBtn=$('#templateSaveDay');
+  saveBtn.disabled=!blocks.length;
+  saveBtn.textContent=blocks.length?'Save this day as a template \u2192':'Nothing to save yet';
+  const list=$('#templateList');
+  list.innerHTML='';
+  if(!state.templates.length){
+    list.innerHTML='<li class="template-empty">No templates yet. Save a day you like, then apply it in one tap.</li>';
+    return;
+  }
+  state.templates.forEach(t=>{
+    const li=document.createElement('li');
+    li.className='template-row';
+    li.innerHTML=`<button type="button" class="template-main" data-apply="${t.id}"><b>${esc(t.name)}</b><small>${t.blocks.length} block${t.blocks.length===1?'':'s'} \u00b7 ${durationLabel(templateMins(t))}</small></button><div class="template-row-actions"><button type="button" class="template-icon" data-rename="${t.id}" aria-label="Rename template" title="Rename">\u270e</button><button type="button" class="template-icon danger" data-delete="${t.id}" aria-label="Delete template" title="Delete">\u00d7</button></div>`;
+    list.append(li);
+  });
+}
+
+function openTemplateName(mode,t){
+  nameSheetMode=mode;nameSheetId=t?t.id:null;
+  const form=$('#templateNameForm');if(form)form.reset();
+  $('#templateNameError').textContent='';
+  $('#templateNameEyebrow').textContent=mode==='rename'?'MAKE IT EASY TO FIND':'SAVE THE SHAPE OF A DAY';
+  $('#templateNameTitle').textContent=mode==='rename'?'Rename template':'Name this template';
+  $('#templateNameSave').innerHTML=(mode==='rename'?'Save name':'Save template')+' <span>\u2192</span>';
+  if(t)$('#templateNameInput').value=t.name;
+  show('templateNameSheet',$('#templatesButton'));
+}
+
+function addTemplateToDay(t,k,merge){
+  const seen=new Set(eventList(k).map(e=>`${e.title.trim().toLowerCase()}|${e.start}|${e.end}`));
+  let added=0,skipped=0;
+  for(const b of t.blocks){
+    const key=`${b.title.trim().toLowerCase()}|${b.start}|${b.end}`;
+    if(merge&&seen.has(key)){skipped++;continue}
+    seen.add(key);
+    state.events.push({id:uid(),title:b.title,date:k,start:b.start,end:b.end,color:b.color,repeat:'once',excludedDates:[],overrides:{},locked:!!b.locked});
+    added++;
+  }
+  return{added,skipped};
+}
+
+function clearDayBlocks(k){
+  const ids=new Set(eventList(k).map(e=>e.id));
+  let repeating=0;
+  state.events=state.events.filter(e=>{
+    if(!ids.has(e.id))return true;
+    if(e.repeat==='once')return false;
+    if(!e.excludedDates)e.excludedDates=[];
+    if(!e.excludedDates.includes(k))e.excludedDates.push(k);
+    repeating++;
+    return true;
+  });
+  return repeating;
+}
+
+function applyTemplate(t,mode){
+  const k=state.selectedDate;
+  let seriesNote='';
+  if(mode==='replace'){
+    const repeating=clearDayBlocks(k);
+    if(repeating)seriesNote=` (${repeating} repeating block${repeating===1?'':'s'} skipped just for this day)`;
+  }
+  const{added,skipped}=addTemplateToDay(t,k,mode==='merge');
+  save();render();close();
+  if(mode==='replace'){
+    toast(`Replaced this day with \u201c${t.name}\u201d \u2014 ${added} block${added===1?'':'s'}${seriesNote}.`);
+  }else if(added){
+    toast(`Added ${added} block${added===1?'':'s'} from \u201c${t.name}\u201d${skipped?` \u2014 ${skipped} already there`:''}.`);
+  }else{
+    toast(`Nothing new \u2014 all ${t.blocks.length} block${t.blocks.length===1?'':'s'} from \u201c${t.name}\u201d are already here.`);
+  }
+  console.log(mode==='replace'?'Replaced this day from a template.':'Merged a template into this day.');
+}
+
+function startTemplate(t){
+  if(!t)return;
+  const k=state.selectedDate;
+  if(!eventList(k).length){
+    const{added}=addTemplateToDay(t,k,false);
+    save();render();close();
+    toast(`Added ${added} block${added===1?'':'s'} from \u201c${t.name}\u201d.`);
+    return;
+  }
+  activeTemplate=t;
+  $('#templateApplyTitle').textContent=t.name;
+  const existing=eventList(k).length;
+  $('#templateApplyCopy').textContent=`\u201c${t.name}\u201d has ${t.blocks.length} block${t.blocks.length===1?'':'s'}. ${fmt(k,true)} already has ${existing}. Add the template alongside what is planned, or replace the day?`;
+  show('templateApplySheet',$('#templatesButton'));
+}
+
+function openTemplates(trigger){
+  renderTemplates();
+  show('templatesSheet',trigger||$('#templatesButton'));
+}
+
+$('#templatesButton').onclick=()=>openTemplates($('#templatesButton'));
+$('#settingsTemplates').onclick=()=>openTemplates($('#settingsTemplates'));
+$('#templateSaveDay').onclick=()=>openTemplateName('save');
+$('#templateMerge').onclick=()=>{if(activeTemplate)applyTemplate(activeTemplate,'merge')};
+$('#templateReplace').onclick=()=>{if(activeTemplate)applyTemplate(activeTemplate,'replace')};
+$('#templateApplyCancel').onclick=close;
+$('#templateNameForm').onsubmit=e=>{
+  e.preventDefault();
+  const input=$('#templateNameInput'),err=$('#templateNameError');
+  const name=input.value.trim().replace(/\s+/g,' ').slice(0,40);
+  if(!name){err.textContent='Give your template a name first.';input.focus();return}
+  if(templateNameTaken(name,nameSheetMode==='rename'?nameSheetId:null)){
+    err.textContent=`You already have a template called \u201c${name}\u201d.`;
+    input.focus();return;
+  }
+  if(nameSheetMode==='rename'){
+    const t=(state.templates||[]).find(x=>x.id===nameSheetId);
+    if(!t){close();return}
+    t.name=name;
+    save();openTemplates($('#templatesButton'));
+    toast(`Renamed to \u201c${name}\u201d.`);
+    return;
+  }
+  const blocks=dayTemplateBlocks(state.selectedDate);
+  if(!blocks.length){err.textContent='This day has no blocks to save yet.';return}
+  state.templates.unshift({id:uid(),name,blocks,createdAt:new Date().toISOString()});
+  save();openTemplates($('#templatesButton'));
+  toast(`Saved \u201c${name}\u201d \u2014 ${blocks.length} block${blocks.length===1?'':'s'}.`);
+};
+$('#templateList').onclick=e=>{
+  const btn=e.target.closest('[data-apply],[data-rename],[data-delete]');
+  if(!btn)return;
+  const id=btn.dataset.apply||btn.dataset.rename||btn.dataset.delete;
+  const t=(state.templates||[]).find(x=>x.id===id);
+  if(!t)return;
+  if(btn.hasAttribute('data-apply')){startTemplate(t);return}
+  if(btn.hasAttribute('data-rename')){openTemplateName('rename',t);return}
+  if(confirm(`Delete \u201c${t.name}\u201d? Your days keep their blocks \u2014 only the template goes.`)){
+    state.templates=state.templates.filter(x=>x.id!==t.id);
+    save();renderTemplates();
+    toast(`Deleted \u201c${t.name}\u201d.`);
+  }
+};
+
 function demo(){
   if(state.events.length&&!confirm('Replace your current schedule with the demo?'))return;
   const d=todayKey();
@@ -674,7 +845,7 @@ function demo(){
 
 function exportData(){
   const a=document.createElement('a');
-  const b=new Blob([JSON.stringify({version:2,exportedAt:new Date().toISOString(),events:state.events,todos:state.todos,allDay:state.allDay||[],selectedDate:state.selectedDate,settings:state.settings},null,2)],{type:'application/json'});
+  const b=new Blob([JSON.stringify({version:2,exportedAt:new Date().toISOString(),events:state.events,todos:state.todos,allDay:state.allDay||[],templates:state.templates||[],selectedDate:state.selectedDate,settings:state.settings},null,2)],{type:'application/json'});
   a.href=URL.createObjectURL(b);a.download=`tempo-schedule-${todayKey()}.json`;a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);console.log('Schedule exported.');
 }
@@ -688,6 +859,7 @@ async function importData(f){
       events:d.events.map(e=>({...e,excludedDates:Array.isArray(e.excludedDates)?e.excludedDates:[],overrides:e.overrides||{}})),
       todos:Array.isArray(d.todos)?d.todos.filter(validTodo):[],
       allDay:Array.isArray(d.allDay)?d.allDay.map(a=>({...a,excludedDates:Array.isArray(a.excludedDates)?a.excludedDates:[]})).filter(validAllDay):[],
+      templates:Array.isArray(d.templates)?d.templates.filter(validTemplate):[],
       selectedDate:/^\d{4}-\d{2}-\d{2}$/.test(d.selectedDate||'')?d.selectedDate:todayKey(),
       settings:{
         breakLength:Number.isInteger(s.breakLength)&&s.breakLength>=0?s.breakLength:DEF_BREAK,
@@ -1038,12 +1210,12 @@ $('#importFile').onchange=e=>e.target.files[0]&&importData(e.target.files[0]);
 $('#demoButton').onclick=demo;
 $('#clearButton').onclick=()=>{
   if(confirm('Clear every Tempo task from this device? This cannot be undone.')){
-    state={events:[],todos:[],allDay:[],selectedDate:todayKey(),settings:state.settings};save();render();close();console.log('Schedule cleared.');
+    state={events:[],todos:[],allDay:[],templates:state.templates||[],selectedDate:todayKey(),settings:state.settings};save();render();close();console.log('Schedule cleared.');
   }
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 
-window.TempoApp={validEvent:validEvent,validTodo:validTodo,validAllDay:validAllDay,show:show,getState:()=>state,setEvents:function(events){state.events=events},setTodos:function(todos){state.todos=todos},setAllDay:function(allDay){state.allDay=allDay},setSelectedDate:function(d){state.selectedDate=d},setSettings:function(settings){const r=settings||{},s=state.settings||{};state.settings={breakLength:Number.isInteger(r.breakLength)&&r.breakLength>=0?r.breakLength:s.breakLength??DEF_BREAK,frameStart:Number.isInteger(r.frameStart)&&r.frameStart>=0&&r.frameStart<1440?r.frameStart:s.frameStart??DEF_START,frameEnd:Number.isInteger(r.frameEnd)&&r.frameEnd>r.frameStart&&r.frameEnd<=1440?r.frameEnd:s.frameEnd??DEF_END,theme:typeof r.theme==='string'?r.theme:(s.theme||DEFAULT_THEME),categories:r.categories?normCategories(r.categories):(s.categories||defaultCategories())}},save:function(toCloud){save(toCloud)},render:render,giveMe15:giveMe15,toast:toast,close:close,todayKey:todayKey,scheduleTodo:scheduleTodo,renderTodos:renderTodos,refreshGreeting:renderDateLabel};
+window.TempoApp={validEvent:validEvent,validTodo:validTodo,validAllDay:validAllDay,validTemplate:validTemplate,show:show,getState:()=>state,setEvents:function(events){state.events=events},setTodos:function(todos){state.todos=todos},setAllDay:function(allDay){state.allDay=allDay},setTemplates:function(templates){state.templates=templates},renderTemplates:renderTemplates,setSelectedDate:function(d){state.selectedDate=d},setSettings:function(settings){const r=settings||{},s=state.settings||{};state.settings={breakLength:Number.isInteger(r.breakLength)&&r.breakLength>=0?r.breakLength:s.breakLength??DEF_BREAK,frameStart:Number.isInteger(r.frameStart)&&r.frameStart>=0&&r.frameStart<1440?r.frameStart:s.frameStart??DEF_START,frameEnd:Number.isInteger(r.frameEnd)&&r.frameEnd>r.frameStart&&r.frameEnd<=1440?r.frameEnd:s.frameEnd??DEF_END,theme:typeof r.theme==='string'?r.theme:(s.theme||DEFAULT_THEME),categories:r.categories?normCategories(r.categories):(s.categories||defaultCategories())}},save:function(toCloud){save(toCloud)},render:render,giveMe15:giveMe15,toast:toast,close:close,todayKey:todayKey,scheduleTodo:scheduleTodo,renderTodos:renderTodos,refreshGreeting:renderDateLabel};
 
 if(window.TempoFirebase){
   window.TempoFirebase.init();
