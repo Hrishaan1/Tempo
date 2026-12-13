@@ -186,3 +186,9 @@
 .template-secondary:hover{background:var(--ink-03)}
 .template-cancel:hover{color:var(--ink)}
 }
+
+/* ===== Overlapping blocks ===== */
+.event.narrow{padding-left:8px;padding-right:8px}
+.event.narrow b,.event.narrow small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.event.narrow em{float:none;margin-left:4px}
+.event.narrow .lock-flag{float:none;margin-left:3px}

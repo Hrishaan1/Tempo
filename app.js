@@ -424,15 +424,31 @@ function renderDateLabel(){
   $('#dateLabel').textContent=(name?`${timeGreeting()}, ${name} \u00b7 `:'')+base;
 }
 
+// Only blocks that collide share the column: each colliding group gets side-by-side
+// lanes (c) and a lane count (cols), so a block with no overlap keeps the full width.
+function overlapColumns(all){
+  const lanes=new Map();
+  let group=[],groupEnd=-1,cols=[];
+  const closeGroup=()=>{
+    const total=cols.length;
+    group.forEach(([e,c])=>lanes.set(e,{c,cols:total}));
+    group=[];groupEnd=-1;cols=[];
+  };
+  all.forEach(e=>{
+    if(group.length&&e.start>=groupEnd)closeGroup();
+    let c=0;while(cols[c]!==undefined&&cols[c]>e.start)c++;
+    cols[c]=e.end;
+    group.push([e,c]);
+    groupEnd=Math.max(groupEnd,e.end);
+  });
+  if(group.length)closeGroup();
+  return lanes;
+}
+
 function renderTimeline(){
   const START=frameStart(),END=frameEnd();
-  const all=eventList(state.selectedDate),used=[];
-  let max=1;
-  all.forEach(e=>{
-    const occupied=new Set(used.filter(x=>x.end>e.start).map(x=>x.c));
-    let c=0;while(occupied.has(c))c++;
-    e.c=c;used.push(e);max=Math.max(max,c+1);
-  });
+  const all=eventList(state.selectedDate);
+  const lanes=overlapColumns(all);
   const box=$('#events');box.innerHTML='';
   $('#blockCount').textContent=`${all.length} block${all.length===1?'':'s'}`;
   $('#emptyState').hidden=!!all.length;
@@ -442,8 +458,9 @@ function renderTimeline(){
     const b=document.createElement('button');
     const top=(s-START)/(END-START)*100;
     const h=Math.max(2.8,(en-s)/(END-START)*100);
-    b.className=`event ${e.color}${e.locked?' locked':''}${e.todoId&&todoDone(state.todos.find(x=>x.id===e.todoId))?' done':''}`;
-    b.style.cssText=`top:${top}%;height:${h}%;left:calc(${e.c/max*100}% + 5px);width:calc(${100/max}% - 7px);animation-delay:${i*45}ms`;
+    const pos=lanes.get(e)||{c:0,cols:1},cols=pos.cols,lane=pos.c;
+    b.className=`event ${e.color}${e.locked?' locked':''}${e.todoId&&todoDone(state.todos.find(x=>x.id===e.todoId))?' done':''}${cols>1?' narrow':''}`;
+    b.style.cssText=`top:${top}%;height:${h}%;left:calc(${lane/cols*100}% + 5px);width:calc(${100/cols}% - 7px);animation-delay:${i*45}ms`;
     b.innerHTML=`<b>${esc(e.title)}${e.repeat!=='once'?' <em>\u21bb</em>':''}<i class="lock-flag" title="Locked in place">${e.locked?'\u2298':''}</i></b><small>${minsLabel(e.start)} \u2013 ${minsLabel(e.end)}</small>`;
     b.onclick=()=>openDetail({...e,occurrenceDate:state.selectedDate});
     box.append(b);
