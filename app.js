@@ -2,6 +2,8 @@
 const STORE='tempo.schedule.v4',DAY=86400000,DEF_BREAK=10,DEF_START=420,DEF_END=1320;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const frameStart=()=>state.settings.frameStart,frameEnd=()=>state.settings.frameEnd;
+// Maps a minute of the day to a percentage of the schedule height, from the frame start to the frame end.
+function timeAxisPercent(min,START,END){return (min-START)/(END-START)*100}
 const breakLen=()=>state.settings.breakLength;
 const CURRENT_BLOCK_WINDOW=5;
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -456,8 +458,8 @@ function renderTimeline(){
     const s=Math.max(e.start,START),en=Math.min(e.end,END);
     if(en<=s)return;
     const b=document.createElement('button');
-    const top=(s-START)/(END-START)*100;
-    const h=Math.max(2.8,(en-s)/(END-START)*100);
+    const top=timeAxisPercent(s,START,END);
+    const h=Math.max(2.8,timeAxisPercent(en,START,END)-top);
     const pos=lanes.get(e)||{c:0,cols:1},cols=pos.cols,lane=pos.c;
     b.className=`event ${e.color}${e.locked?' locked':''}${e.todoId&&todoDone(state.todos.find(x=>x.id===e.todoId))?' done':''}${cols>1?' narrow':''}`;
     b.style.cssText=`top:${top}%;height:${h}%;left:calc(${lane/cols*100}% + 5px);width:calc(${100/cols}% - 7px);animation-delay:${i*45}ms`;
@@ -473,7 +475,7 @@ function updateNowLine(){
   const now=new Date(),n=now.getHours()*60+now.getMinutes();
   const yes=state.selectedDate===todayKey()&&n>=START&&n<=END;
   $('#nowLine').hidden=!yes;
-  if(yes){$('#nowLine').style.top=`${(n-START)/(END-START)*100}%`;$('#nowLine span').textContent=minsLabel(n)}
+  if(yes){$('#nowLine').style.top=`${timeAxisPercent(n,START,END)}%`;$('#nowLine span').textContent=minsLabel(n)}
 }
 
 function startNowTicker(){
@@ -895,8 +897,9 @@ function renderTimeAxis(){
   const tl=$('#timeLabels'),hl=$('#hourLines');
   tl.innerHTML='';hl.innerHTML='';
   for(let h=START;h<=END;h+=60){
-    tl.insertAdjacentHTML('beforeend',`<span>${minsLabel(h).replace(':00','')}</span>`);
-    hl.insertAdjacentHTML('beforeend','<i></i>');
+    const top=timeAxisPercent(h,START,END);
+    tl.insertAdjacentHTML('beforeend',`<span style="top:${top}%">${minsLabel(h).replace(':00','')}</span>`);
+    hl.insertAdjacentHTML('beforeend',`<i style="top:${top}%"></i>`);
   }
 }
 $('#planButton').onclick=()=>openComposer();
@@ -1232,7 +1235,7 @@ $('#clearButton').onclick=()=>{
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 
-window.TempoApp={validEvent:validEvent,validTodo:validTodo,validAllDay:validAllDay,validTemplate:validTemplate,show:show,getState:()=>state,setEvents:function(events){state.events=events},setTodos:function(todos){state.todos=todos},setAllDay:function(allDay){state.allDay=allDay},setTemplates:function(templates){state.templates=templates},renderTemplates:renderTemplates,setSelectedDate:function(d){state.selectedDate=d},setSettings:function(settings){const r=settings||{},s=state.settings||{};state.settings={breakLength:Number.isInteger(r.breakLength)&&r.breakLength>=0?r.breakLength:s.breakLength??DEF_BREAK,frameStart:Number.isInteger(r.frameStart)&&r.frameStart>=0&&r.frameStart<1440?r.frameStart:s.frameStart??DEF_START,frameEnd:Number.isInteger(r.frameEnd)&&r.frameEnd>r.frameStart&&r.frameEnd<=1440?r.frameEnd:s.frameEnd??DEF_END,theme:typeof r.theme==='string'?r.theme:(s.theme||DEFAULT_THEME),categories:r.categories?normCategories(r.categories):(s.categories||defaultCategories())}},save:function(toCloud){save(toCloud)},render:render,giveMe15:giveMe15,toast:toast,close:close,todayKey:todayKey,scheduleTodo:scheduleTodo,renderTodos:renderTodos,refreshGreeting:renderDateLabel};
+window.TempoApp={timeAxisPercent:timeAxisPercent,validEvent:validEvent,validTodo:validTodo,validAllDay:validAllDay,validTemplate:validTemplate,show:show,getState:()=>state,setEvents:function(events){state.events=events},setTodos:function(todos){state.todos=todos},setAllDay:function(allDay){state.allDay=allDay},setTemplates:function(templates){state.templates=templates},renderTemplates:renderTemplates,setSelectedDate:function(d){state.selectedDate=d},setSettings:function(settings){const r=settings||{},s=state.settings||{};state.settings={breakLength:Number.isInteger(r.breakLength)&&r.breakLength>=0?r.breakLength:s.breakLength??DEF_BREAK,frameStart:Number.isInteger(r.frameStart)&&r.frameStart>=0&&r.frameStart<1440?r.frameStart:s.frameStart??DEF_START,frameEnd:Number.isInteger(r.frameEnd)&&r.frameEnd>r.frameStart&&r.frameEnd<=1440?r.frameEnd:s.frameEnd??DEF_END,theme:typeof r.theme==='string'?r.theme:(s.theme||DEFAULT_THEME),categories:r.categories?normCategories(r.categories):(s.categories||defaultCategories())}},save:function(toCloud){save(toCloud)},render:render,giveMe15:giveMe15,toast:toast,close:close,todayKey:todayKey,scheduleTodo:scheduleTodo,renderTodos:renderTodos,refreshGreeting:renderDateLabel};
 
 if(window.TempoFirebase){
   window.TempoFirebase.init();
