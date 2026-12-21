@@ -159,6 +159,15 @@
 .sheet.active{transform:translate(-50%,-50%) scale(1);opacity:1}
 }
 
+/* ===== Jelly scroll ===== */
+.jelly-active .app-shell>.topbar,
+.jelly-active .app-shell .dash-left,
+.jelly-active .app-shell .dash-main,
+.jelly-active .desktop-insights{transform:translate3d(0,var(--jelly-y,0px),0) skewY(var(--jelly-skew,0deg));transform-origin:50% 50%;will-change:transform}
+@media(prefers-reduced-motion:reduce){
+.jelly-active .app-shell>.topbar,.jelly-active .app-shell .dash-left,.jelly-active .app-shell .dash-main,.jelly-active .desktop-insights{transform:none!important;will-change:auto}
+}
+
 /* ===== Day templates ===== */
 .templates-button{white-space:nowrap}
 .templates-sheet{max-height:min(86vh,760px);overflow-y:auto;-webkit-overflow-scrolling:touch}
