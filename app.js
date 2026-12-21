@@ -44,7 +44,11 @@ const THEMES=[
   {id:'forest',name:'Forest',tag:'Calm green',shell:'#12241a',accent:'#b6f24d'},
   {id:'ember',name:'Ember',tag:'Warm amber',shell:'#2a1610',accent:'#ffb347'},
   {id:'sakura',name:'Sakura',tag:'Soft pink',shell:'#2a1424',accent:'#ff8fc7'},
-  {id:'slate',name:'Slate',tag:'Cool teal',shell:'#162023',accent:'#6ff0c8'}
+  {id:'slate',name:'Slate',tag:'Cool teal',shell:'#162023',accent:'#6ff0c8'},
+  {id:'cobalt',name:'Cobalt',tag:'Bold blue',shell:'#14204a',accent:'#ffe066'},
+  {id:'violet',name:'Violet',tag:'Royal violet',shell:'#221347',accent:'#f0b6ff'},
+  {id:'noir',name:'Noir',tag:'Clean monochrome',shell:'#16181c',accent:'#f2f4f7'},
+  {id:'neon',name:'Neon',tag:'Electric magenta',shell:'#1a1130',accent:'#ff7ad9'}
 ];
 const CAT_COLORS=['#ffb292','#ff9d7a','#ffd166','#c8ff3d','#9ce9df','#7fd4ff','#9db4ff','#d4b0ff','#ff8fc7','#ff6b9d'];
 const catVar=k=>k==='lime'?'--cat-lime':'--'+k;
