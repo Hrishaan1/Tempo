@@ -9,11 +9,11 @@
   if(!window.requestAnimationFrame||!root)return;
 
   /* Tune here: strength of the lean, spring stiffness, and spring damping. */
-  var MAX_SHIFT=5.5;      // px of vertical shift at full lean
-  var SKEW_PER_PX=0.08;   // deg of skewY per px of shift
-  var VELOCITY_GAIN=1.5;  // px of lean per px/ms of scroll speed
-  var SPRING=210;         // spring stiffness (higher snaps back faster)
-  var DAMPING=19;         // spring damping (higher wobbles less)
+  var MAX_SHIFT=14;       // px of vertical shift at full lean
+  var SKEW_PER_PX=0.13;   // deg of skewY per px of shift
+  var VELOCITY_GAIN=7.5;  // px of lean per px/ms of scroll speed
+  var SPRING=150;         // spring stiffness (higher snaps back faster)
+  var DAMPING=15.5;       // spring damping (higher wobbles less)
 
   var enabled=!(motion&&motion.matches);
   var raf=0,lastFrame=0,lastEvent=0,smoothV=0;
