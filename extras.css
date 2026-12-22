@@ -208,7 +208,7 @@
 
 /* ===== Outline buttons inside sheets ===== */
 /* Sheets use the light paper surface, so outline buttons need dark ink text. */
-.sheet .outline-button{color:var(--ink);border-color:var(--line-3)}
+.sheet .outline-button{color:var(--ink);border-color:var(--line-3);text-align:center}
 @media(hover:hover) and (pointer:fine){.sheet .outline-button:hover{background:var(--ink-03);border-color:var(--line-3)}}
 /* The outline-button display rule must not undo the hidden attribute. */
 .sheet .outline-button[hidden]{display:none}

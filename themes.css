@@ -197,58 +197,58 @@ body{background:var(--page)}
   --paper:#fff4f5;
   --cream:#f8e4e7;
   --muted:#a07f88;
-  --lime:#ff7f8e;
+  --lime:#ff6262;
   --peach:#ffb08a;
   --lilac:#d9b0ff;
   --aqua:#9ce9df;
 }
 
-:root[data-theme="honey"]{
-  --page:#161003;
-  --glow1:#6b4a10;
-  --glow2:#4a3a12;
-  --plum:#2a1f08;
-  --plum2:#3e2e0e;
-  --ink:#2a1e08;
-  --paper:#fffaf0;
-  --cream:#f5ecd8;
-  --muted:#a08f70;
-  --lime:#ffd24a;
+:root[data-theme="citrus"]{
+  --page:#0d0d05;
+  --glow1:#4d4a12;
+  --glow2:#2e3a16;
+  --plum:#1b1a0a;
+  --plum2:#2a2812;
+  --ink:#191808;
+  --paper:#fffceb;
+  --cream:#f5f0d6;
+  --muted:#9a9570;
+  --lime:#f2e64a;
   --peach:#ffb08a;
-  --lilac:#e0b8ff;
-  --aqua:#a8e6d8;
+  --lilac:#dcb8ff;
+  --aqua:#a6e6d4;
 }
 
-:root[data-theme="glacier"]{
-  --page:#081520;
-  --glow1:#1f4a6a;
+:root[data-theme="lagoon"]{
+  --page:#05171c;
+  --glow1:#0e5a66;
   --glow2:#1a3a52;
-  --plum:#11263a;
-  --plum2:#1b3a54;
-  --ink:#102234;
-  --paper:#f2f8ff;
-  --cream:#e2edf8;
-  --muted:#7d92a8;
-  --lime:#a8e4ff;
-  --peach:#ffb59a;
-  --lilac:#c8c4ff;
-  --aqua:#8fe8e0;
+  --plum:#0b3a42;
+  --plum2:#114c56;
+  --ink:#092a30;
+  --paper:#f2fbfb;
+  --cream:#dff0ef;
+  --muted:#8fb4b6;
+  --lime:#ff9a6b;
+  --peach:#ffbe8a;
+  --lilac:#d8b8ff;
+  --aqua:#96f0e0;
 }
 
-:root[data-theme="olive"]{
-  --page:#10140a;
-  --glow1:#3a4a1e;
-  --glow2:#2a3a1a;
-  --plum:#1c2412;
-  --plum2:#2a3620;
-  --ink:#1a2210;
-  --paper:#f7f9ef;
-  --cream:#e9eede;
-  --muted:#8a937c;
-  --lime:#d8e86a;
-  --peach:#ffb592;
-  --lilac:#d2bcff;
-  --aqua:#9fe0d0;
+:root[data-theme="dune"]{
+  --page:#17130c;
+  --glow1:#5a4a32;
+  --glow2:#3a4a52;
+  --plum:#443a2c;
+  --plum2:#574b3a;
+  --ink:#2f271c;
+  --paper:#fbf7ee;
+  --cream:#efe6d4;
+  --muted:#c4b8a2;
+  --lime:#7fd4ff;
+  --peach:#ffb59a;
+  --lilac:#d8b8ff;
+  --aqua:#9ce9df;
 }
 
 /* ===== Theme settings sheet ===== */
