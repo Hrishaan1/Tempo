@@ -48,7 +48,11 @@ const THEMES=[
   {id:'cobalt',name:'Cobalt',tag:'Bold blue',shell:'#14204a',accent:'#ffe066'},
   {id:'violet',name:'Violet',tag:'Royal violet',shell:'#221347',accent:'#f0b6ff'},
   {id:'noir',name:'Noir',tag:'Clean monochrome',shell:'#16181c',accent:'#f2f4f7'},
-  {id:'neon',name:'Neon',tag:'Electric magenta',shell:'#1a1130',accent:'#ff7ad9'}
+  {id:'neon',name:'Neon',tag:'Electric magenta',shell:'#1a1130',accent:'#ff7ad9'},
+  {id:'crimson',name:'Crimson',tag:'Deep crimson',shell:'#33111d',accent:'#ff7f8e'},
+  {id:'honey',name:'Honey',tag:'Golden honey',shell:'#2a1f08',accent:'#ffd24a'},
+  {id:'glacier',name:'Glacier',tag:'Icy blue',shell:'#11263a',accent:'#a8e4ff'},
+  {id:'olive',name:'Olive',tag:'Earthy olive',shell:'#1c2412',accent:'#d8e86a'}
 ];
 const CAT_COLORS=['#ffb292','#ff9d7a','#ffd166','#c8ff3d','#9ce9df','#7fd4ff','#9db4ff','#d4b0ff','#ff8fc7','#ff6b9d'];
 const catVar=k=>k==='lime'?'--cat-lime':'--'+k;
